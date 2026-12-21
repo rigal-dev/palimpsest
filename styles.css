@@ -117,6 +117,12 @@ body {
   color: #8a8278;
 }
 
+.header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+}
+
 .mode-toggle {
   pointer-events: auto;
   appearance: none;
@@ -126,7 +132,7 @@ body {
   width: 22px;
   height: 22px;
   padding: 6px;
-  margin: -6px -6px 0 0;
+  margin: -6px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -145,7 +151,8 @@ body {
   display: block;
 }
 
-.mode-toggle .icon-continual {
+.mode-toggle .icon-continual,
+.theme-toggle .icon-dark {
   display: none;
 }
 
@@ -159,6 +166,59 @@ body {
 
 .mode-toggle.is-continual .icon-continual {
   display: block;
+}
+
+.theme-toggle.is-dark .icon-light {
+  display: none;
+}
+
+.theme-toggle.is-dark .icon-dark {
+  display: block;
+}
+
+/* Dark mode: inverted luminous prints blended with screen onto deep warm charcoal */
+body.is-dark {
+  background-color: #141210;
+  color: #ebe3d5;
+}
+
+body.is-dark .canvas-surface {
+  background: radial-gradient(circle at 50% 50%, #1c1916 0%, #141210 64%, #0d0b0a 100%);
+}
+
+body.is-dark .shape-center {
+  mix-blend-mode: screen;
+}
+
+body.is-dark .palimpsest-canvas {
+  filter: invert(1) sepia(0.14) brightness(0.95);
+}
+
+body.is-dark .app-title {
+  color: rgba(238, 230, 216, 0.82);
+}
+
+body.is-dark .app-subtitle,
+body.is-dark .quiet-footer {
+  color: #8f867b;
+}
+
+body.is-dark .mode-toggle {
+  color: rgba(235, 227, 213, 0.58);
+}
+
+body.is-dark .mode-toggle:hover,
+body.is-dark .mode-toggle.is-continual,
+body.is-dark .theme-toggle.is-dark {
+  color: rgba(242, 235, 223, 0.9);
+}
+
+body.is-dark .quiet-btn {
+  color: #9b9286;
+}
+
+body.is-dark .quiet-btn:hover {
+  color: #f0e8da;
 }
 
 .quiet-footer {

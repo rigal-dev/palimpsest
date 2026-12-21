@@ -23,23 +23,41 @@
       <h1 class="app-title">Palimpsest</h1>
       <p class="app-subtitle">Rijksmuseum</p>
     </div>
-    <button
-      id="btn-mode"
-      class="mode-toggle is-continual"
-      type="button"
-      aria-pressed="true"
-      aria-label="Continual mode. Switch to static mode."
-      title="Continual mode — click for static"
-    >
-      <svg class="mode-icon icon-static" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
-        <circle cx="9" cy="9.5" r="1.35" />
-        <path d="M20.5 15.5l-4.5-4.5L7.5 19.5" />
-      </svg>
-      <svg class="mode-icon icon-continual" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M18.178 8c5.096 0 5.096 8 0 8-5.095 0-7.133-8-12.739-8-4.585 0-4.585 8 0 8 5.606 0 7.644-8 12.74-8z" />
-      </svg>
-    </button>
+    <div class="header-actions">
+      <button
+        id="btn-mode"
+        class="mode-toggle is-continual"
+        type="button"
+        aria-pressed="true"
+        aria-label="Continual mode. Switch to static mode."
+        title="Continual mode — click for static"
+      >
+        <svg class="mode-icon icon-static" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+          <circle cx="9" cy="9.5" r="1.35" />
+          <path d="M20.5 15.5l-4.5-4.5L7.5 19.5" />
+        </svg>
+        <svg class="mode-icon icon-continual" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18.178 8c5.096 0 5.096 8 0 8-5.095 0-7.133-8-12.739-8-4.585 0-4.585 8 0 8 5.606 0 7.644-8 12.74-8z" />
+        </svg>
+      </button>
+      <button
+        id="btn-theme"
+        class="mode-toggle theme-toggle"
+        type="button"
+        aria-pressed="false"
+        aria-label="Light mode. Switch to dark mode."
+        title="Light mode — click for dark"
+      >
+        <svg class="mode-icon icon-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2.5v2.2M12 19.3v2.2M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2.5 12h2.2M19.3 12h2.2M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56" />
+        </svg>
+        <svg class="mode-icon icon-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z" />
+        </svg>
+      </button>
+    </div>
   </header>
 
   <main

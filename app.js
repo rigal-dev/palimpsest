@@ -24,6 +24,7 @@ const el = {
   canvas: document.getElementById("palimpsest-canvas"),
   setIndicator: document.getElementById("set-indicator"),
   btnMode: document.getElementById("btn-mode"),
+  btnTheme: document.getElementById("btn-theme"),
   btnZoomIn: document.getElementById("btn-zoom-in"),
   btnZoomOut: document.getElementById("btn-zoom-out"),
   btnZoomReset: document.getElementById("btn-zoom-reset"),
@@ -1074,9 +1075,47 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
+let isDarkMode = false;
+try {
+  isDarkMode = localStorage.getItem("palimpsest-theme") === "dark";
+} catch {
+  isDarkMode = false;
+}
+
+function applyDarkMode() {
+  document.body.classList.toggle("is-dark", isDarkMode);
+  if (!el.btnTheme) return;
+  el.btnTheme.classList.toggle("is-dark", isDarkMode);
+  el.btnTheme.setAttribute("aria-pressed", String(isDarkMode));
+  el.btnTheme.setAttribute(
+    "aria-label",
+    isDarkMode ? "Dark mode. Switch to light mode." : "Light mode. Switch to dark mode."
+  );
+  el.btnTheme.title = isDarkMode
+    ? "Dark mode — click for light"
+    : "Light mode — click for dark";
+}
+
+function toggleDarkMode() {
+  isDarkMode = !isDarkMode;
+  try {
+    localStorage.setItem("palimpsest-theme", isDarkMode ? "dark" : "light");
+  } catch {
+    // Ignore storage failures
+  }
+  applyDarkMode();
+}
+
+applyDarkMode();
+
 el.btnMode?.addEventListener("click", (e) => {
   e.stopPropagation();
   toggleMode();
+});
+
+el.btnTheme?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  toggleDarkMode();
 });
 
 el.btnZoomIn?.addEventListener("click", (e) => {
