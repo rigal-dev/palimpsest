@@ -312,7 +312,15 @@ const imageCache = new Map();
 
 function getCompositeUrl(item, iiifSize = activeProfile.iiifSize) {
   const base = item.images.display || item.images.thumbnail;
-  return resizeIiif(base, iiifSize);
+  if (/\/full\/[^/]+\//.test(base)) {
+    return resizeIiif(base, iiifSize);
+  }
+  // Non-IIIF CDN (e.g. The Met): use full-res master for desktop static / mobile HD, display for fast/continual
+  const numericSize = parseInt(iiifSize, 10) || 1000;
+  if (numericSize >= 1200 && item.images.master) {
+    return item.images.master;
+  }
+  return base;
 }
 
 function loadCorsImage(url, priority = "auto") {
@@ -433,8 +441,10 @@ function stampPrintOntoContext(img, targetCtx, profile, jitterXNorm, jitterYNorm
 
 function prewarmNextSet() {
   if (themeSets.length === 0) return;
-  const run = () => {
+  const run = async () => {
     const nextTheme = themeSets[themeIndex % themeSets.length];
+    const ok = await ensureThemeLoaded(nextTheme);
+    if (!ok || nextTheme.items.length === 0) return;
     const nextItems = dealTwentyFourFromTheme(nextTheme);
     pendingNextSet = { theme: nextTheme, items: nextItems };
     nextItems.forEach((item) => loadCorsImage(getCompositeUrl(item, BASE_PROFILE.iiifSize), "low"));
@@ -758,11 +768,68 @@ function startContinualOnTheme(theme) {
   continualRafId = requestAnimationFrame(tick);
 }
 
-function advanceContinualTheme() {
+function expandCompactItem(raw, theme) {
+  return {
+    objectNumber: raw.id,
+    title: raw.t || "Untitled",
+    artist: raw.a || "Unknown Artist",
+    date: raw.d || "",
+    institution: raw.m || INSTITUTION_CREDIT,
+    sourceUrl: raw.u || "",
+    type: "print",
+    theme: theme.slug,
+    themeLabel: theme.label,
+    aspect: raw.r || null,
+    images: {
+      thumbnail: raw.s,
+      display: raw.i,
+      master: raw.x || raw.i,
+    },
+  };
+}
+
+async function ensureThemeLoaded(theme) {
+  if (!theme) return false;
+  if (theme.loaded) return true;
+  if (theme.loadPromise) return theme.loadPromise;
+
+  theme.loadPromise = fetch(theme.file)
+    .then((res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    })
+    .then((rawItems) => {
+      const expanded = rawItems.map((raw) => expandCompactItem(raw, theme));
+      theme.items = expanded;
+      theme.seenIds = new Set(expanded.map((it) => it.objectNumber));
+      theme.queue = shuffleCopy(expanded);
+      theme.loaded = true;
+      return true;
+    })
+    .catch(() => {
+      theme.loadPromise = null;
+      return false;
+    });
+
+  return theme.loadPromise;
+}
+
+function prefetchNextThemeChunk() {
+  if (themeSets.length === 0) return;
+  const upcoming = themeSets[themeIndex % themeSets.length];
+  if (upcoming && !upcoming.loaded && !upcoming.loadPromise) {
+    ensureThemeLoaded(upcoming);
+  }
+}
+
+async function advanceContinualTheme() {
   if (themeSets.length === 0) return;
   const theme = themeSets[themeIndex % themeSets.length];
   themeIndex += 1;
+  el.setIndicator.textContent = theme.label;
+  await ensureThemeLoaded(theme);
   startContinualOnTheme(theme);
+  prefetchNextThemeChunk();
 }
 
 function updateModeToggleUi() {
@@ -785,7 +852,8 @@ function toggleMode() {
   if (appMode === "static") {
     appMode = "continual";
     updateModeToggleUi();
-    startContinualOnTheme(activeTheme || themeSets[0]);
+    const target = activeTheme || themeSets[0];
+    ensureThemeLoaded(target).then(() => startContinualOnTheme(target));
   } else {
     appMode = "static";
     stopContinualLoop();
@@ -802,7 +870,7 @@ function handleCanvasAdvance() {
   }
 }
 
-function showNextSet() {
+async function showNextSet() {
   if (themeSets.length === 0) return;
 
   renderToken += 1;
@@ -828,19 +896,24 @@ function showNextSet() {
 
   let theme;
   let items;
-  if (pendingNextSet) {
+  if (pendingNextSet && pendingNextSet.theme.loaded) {
     theme = pendingNextSet.theme;
     items = pendingNextSet.items;
     pendingNextSet = null;
     themeIndex += 1;
   } else {
+    pendingNextSet = null;
     theme = themeSets[themeIndex % themeSets.length];
     themeIndex += 1;
+    el.setIndicator.textContent = theme.label;
+    await ensureThemeLoaded(theme);
+    if (token !== renderToken) return;
     items = dealTwentyFourFromTheme(theme);
   }
 
   activeTheme = theme;
   activeItems = items;
+  prefetchNextThemeChunk();
   activeLayouts = activeItems.map((item) => ({
     item,
     jitterXNorm: Math.random() * 2 - 1,
@@ -1262,31 +1335,56 @@ el.btnSources?.addEventListener("click", (e) => {
 el.btnCloseDrawer.addEventListener("click", () => setDrawerOpen(false));
 el.drawerBackdrop.addEventListener("click", () => setDrawerOpen(false));
 
-async function init() {
-  const res = await fetch("./data/drawings.json");
-  const db = await res.json();
-  const items = (db.items || []).filter((item) => item.type === "print");
-  const themeDefs = db.themes || [];
+function trickleLoadRemainingThemes(startIdx = 1) {
+  let idx = startIdx;
+  const loadNext = () => {
+    if (idx >= themeSets.length) return;
+    const theme = themeSets[idx];
+    idx += 1;
+    const scheduleNext = () => {
+      if (idx < themeSets.length) {
+        if ("requestIdleCallback" in window) {
+          window.requestIdleCallback(() => window.setTimeout(loadNext, 900), { timeout: 3000 });
+        } else {
+          window.setTimeout(loadNext, 1200);
+        }
+      }
+    };
+    if (theme.loaded || theme.loadPromise) {
+      scheduleNext();
+    } else {
+      ensureThemeLoaded(theme).finally(scheduleNext);
+    }
+  };
+  window.setTimeout(loadNext, 1200);
+}
 
-  themeSets = themeDefs
-    .map((t) => {
-      const themeItems = items.filter((it) => it.theme === t.slug);
-      return {
-        slug: t.slug,
-        label: t.label,
-        nextPageUrl: t.nextPageUrl || null,
-        aspectMin: t.aspectMin || null,
-        aspectMax: t.aspectMax || null,
-        isFetching: false,
-        items: themeItems,
-        seenIds: new Set(themeItems.map((it) => it.objectNumber)),
-        queue: shuffleCopy(themeItems),
-      };
-    })
-    .filter((t) => t.items.length > 0);
+async function init() {
+  const res = await fetch("./data/index.json");
+  const idx = await res.json();
+  const themeDefs = idx.themes || [];
+
+  themeSets = themeDefs.map((t) => ({
+    slug: t.slug,
+    label: t.label,
+    file: t.file,
+    nextPageUrl: t.nextPageUrl || null,
+    aspectMin: t.aspectMin || null,
+    aspectMax: t.aspectMax || null,
+    isFetching: false,
+    loaded: false,
+    loadPromise: null,
+    items: [],
+    seenIds: new Set(),
+    queue: [],
+  }));
 
   updateModeToggleUi();
-  handleCanvasAdvance();
+  if (themeSets.length > 0) {
+    await ensureThemeLoaded(themeSets[0]);
+    handleCanvasAdvance();
+    trickleLoadRemainingThemes(1);
+  }
 }
 
 init();

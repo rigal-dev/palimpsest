@@ -1,0 +1,127 @@
+{
+  "totalItems": 2467,
+  "museums": [
+    "Rijksmuseum",
+    "V&A",
+    "Wellcome"
+  ],
+  "museumTotals": {
+    "Rijksmuseum": 1024,
+    "V&A": 800,
+    "Wellcome": 643
+  },
+  "themes": [
+    {
+      "slug": "oval-portraits",
+      "label": "Oval Portraits",
+      "aspectMin": 0.55,
+      "aspectMax": 0.9,
+      "nextPageUrl": "https://data.rijksmuseum.nl/search/collection?type=print&imageAvailable=true&title=portret&description=ovaal&pageToken=eyJ0b2tlbiI6ICJodHRwczovL2lkLnJpamtzbXVzZXVtLm5sLzIwMDE4MzMxNCJ9",
+      "count": 307,
+      "counts": {
+        "Rijksmuseum": 128,
+        "V&A": 100,
+        "Wellcome": 79
+      },
+      "file": "./data/themes/oval-portraits.json"
+    },
+    {
+      "slug": "busts",
+      "label": "Busts",
+      "aspectMin": 0.58,
+      "aspectMax": 0.95,
+      "nextPageUrl": "https://data.rijksmuseum.nl/search/collection?type=print&imageAvailable=true&description=buste&pageToken=eyJ0b2tlbiI6ICJodHRwczovL2lkLnJpamtzbXVzZXVtLm5sLzIwMDE2NTI3MyJ9",
+      "count": 328,
+      "counts": {
+        "Rijksmuseum": 128,
+        "V&A": 100,
+        "Wellcome": 100
+      },
+      "file": "./data/themes/busts.json"
+    },
+    {
+      "slug": "vases",
+      "label": "Vases",
+      "aspectMin": 0.52,
+      "aspectMax": 0.84,
+      "nextPageUrl": "https://data.rijksmuseum.nl/search/collection?type=print&imageAvailable=true&title=vaas&pageToken=eyJ0b2tlbiI6ICJodHRwczovL2lkLnJpamtzbXVzZXVtLm5sLzIwMDQzNjM3MiJ9",
+      "count": 252,
+      "counts": {
+        "Rijksmuseum": 128,
+        "V&A": 100,
+        "Wellcome": 24
+      },
+      "file": "./data/themes/vases.json"
+    },
+    {
+      "slug": "ships",
+      "label": "Ships",
+      "aspectMin": 1.1,
+      "aspectMax": 1.8,
+      "nextPageUrl": "https://data.rijksmuseum.nl/search/collection?type=print&imageAvailable=true&title=schip&pageToken=eyJ0b2tlbiI6ICJodHRwczovL2lkLnJpamtzbXVzZXVtLm5sLzIwMDQwNDI5OCJ9",
+      "count": 328,
+      "counts": {
+        "Rijksmuseum": 128,
+        "V&A": 100,
+        "Wellcome": 100
+      },
+      "file": "./data/themes/ships.json"
+    },
+    {
+      "slug": "statues",
+      "label": "Statues",
+      "aspectMin": 0.55,
+      "aspectMax": 0.9,
+      "nextPageUrl": "https://data.rijksmuseum.nl/search/collection?type=print&imageAvailable=true&title=standbeeld&pageToken=eyJ0b2tlbiI6ICJodHRwczovL2lkLnJpamtzbXVzZXVtLm5sLzIwMDM0MzU3NCJ9",
+      "count": 323,
+      "counts": {
+        "Rijksmuseum": 128,
+        "V&A": 100,
+        "Wellcome": 95
+      },
+      "file": "./data/themes/statues.json"
+    },
+    {
+      "slug": "coats-of-arms",
+      "label": "Coats of Arms",
+      "aspectMin": 0.59,
+      "aspectMax": 0.96,
+      "nextPageUrl": "https://data.rijksmuseum.nl/search/collection?type=print&imageAvailable=true&title=wapen&pageToken=eyJ0b2tlbiI6ICJodHRwczovL2lkLnJpamtzbXVzZXVtLm5sLzIwMDU1OTI5MCJ9",
+      "count": 284,
+      "counts": {
+        "Rijksmuseum": 128,
+        "V&A": 100,
+        "Wellcome": 56
+      },
+      "file": "./data/themes/coats-of-arms.json"
+    },
+    {
+      "slug": "horses",
+      "label": "Horses",
+      "aspectMin": 0.57,
+      "aspectMax": 0.92,
+      "nextPageUrl": "https://data.rijksmuseum.nl/search/collection?type=print&imageAvailable=true&title=paard&pageToken=eyJ0b2tlbiI6ICJodHRwczovL2lkLnJpamtzbXVzZXVtLm5sLzIwMDE2NzMzMyJ9",
+      "count": 317,
+      "counts": {
+        "Rijksmuseum": 128,
+        "V&A": 100,
+        "Wellcome": 89
+      },
+      "file": "./data/themes/horses.json"
+    },
+    {
+      "slug": "birds",
+      "label": "Birds",
+      "aspectMin": 0.57,
+      "aspectMax": 0.93,
+      "nextPageUrl": "https://data.rijksmuseum.nl/search/collection?type=print&imageAvailable=true&title=vogel&pageToken=eyJ0b2tlbiI6ICJodHRwczovL2lkLnJpamtzbXVzZXVtLm5sLzIwMDc2NDA2MCJ9",
+      "count": 328,
+      "counts": {
+        "Rijksmuseum": 128,
+        "V&A": 100,
+        "Wellcome": 100
+      },
+      "file": "./data/themes/birds.json"
+    }
+  ]
+}
