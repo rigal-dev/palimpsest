@@ -42,7 +42,7 @@ body {
 .shape-center {
   position: relative;
   width: 100%;
-  height: min(74vh, 640px);
+  height: min(92vh, 800px);
   display: flex;
   align-items: center;
   justify-content: center;
