@@ -677,9 +677,13 @@ function updateModeToggleUi() {
   el.btnMode.setAttribute("aria-pressed", String(isContinual));
   el.btnMode.setAttribute(
     "aria-label",
-    isContinual ? "Switch to static mode" : "Switch to continual morphing mode"
+    isContinual
+      ? "Continual mode. Switch to static mode."
+      : "Static mode. Switch to continual morphing mode."
   );
-  el.btnMode.title = isContinual ? "Static mode" : "Continual mode";
+  el.btnMode.title = isContinual
+    ? "Continual mode — click for static"
+    : "Static mode — click for continual";
 }
 
 function toggleMode() {

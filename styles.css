@@ -107,46 +107,39 @@ body {
   pointer-events: auto;
   appearance: none;
   background: transparent;
-  border: 1px solid rgba(29, 26, 23, 0.14);
-  border-radius: 999px;
-  width: 34px;
-  height: 34px;
-  padding: 0;
+  border: none;
+  padding: 4px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   color: rgba(29, 26, 23, 0.56);
   cursor: pointer;
-  transition: color 180ms ease, border-color 180ms ease, background-color 180ms ease;
+  transition: color 180ms ease;
 }
 
 .mode-toggle:hover {
-  color: rgba(29, 26, 23, 0.9);
-  border-color: rgba(29, 26, 23, 0.32);
-  background-color: rgba(29, 26, 23, 0.035);
+  color: rgba(29, 26, 23, 0.92);
 }
 
 .mode-toggle .mode-icon {
-  width: 17px;
-  height: 17px;
+  width: 20px;
+  height: 20px;
   display: block;
 }
 
-.mode-toggle .icon-static {
+.mode-toggle .icon-continual {
   display: none;
 }
 
 .mode-toggle.is-continual {
-  color: rgba(29, 26, 23, 0.88);
-  border-color: rgba(29, 26, 23, 0.36);
-  background-color: rgba(29, 26, 23, 0.05);
-}
-
-.mode-toggle.is-continual .icon-continual {
-  display: none;
+  color: rgba(29, 26, 23, 0.84);
 }
 
 .mode-toggle.is-continual .icon-static {
+  display: none;
+}
+
+.mode-toggle.is-continual .icon-continual {
   display: block;
 }
 
