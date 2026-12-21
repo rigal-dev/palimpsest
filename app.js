@@ -181,12 +181,40 @@ function dealTwentyFourFromTheme(theme) {
   return dealt;
 }
 
-const CANVAS_W = 2400;
-const CANVAS_H = 2000;
-const TARGET_PRINT_H = 1800;
-const MAX_PRINT_W = 2200;
-const COMPOSITE_IIIF_SIZE = "1600,";
+const IS_MOBILE =
+  window.matchMedia("(max-width: 768px)").matches ||
+  window.matchMedia("(pointer: coarse)").matches;
+
+const DESKTOP_PROFILE = {
+  canvasW: 2400,
+  canvasH: 2000,
+  printH: 1800,
+  maxPrintW: 2200,
+  iiifSize: "1600,",
+};
+
+const MOBILE_FAST_PROFILE = {
+  canvasW: 1200,
+  canvasH: 1000,
+  printH: 900,
+  maxPrintW: 1100,
+  iiifSize: "600,",
+};
+
+const MOBILE_HD_PROFILE = {
+  canvasW: 1800,
+  canvasH: 1500,
+  printH: 1350,
+  maxPrintW: 1650,
+  iiifSize: "1200,",
+};
+
+const BASE_PROFILE = IS_MOBILE ? MOBILE_FAST_PROFILE : DESKTOP_PROFILE;
 const STAMP_INTERVAL_MS = 38;
+
+let activeProfile = BASE_PROFILE;
+el.canvas.width = activeProfile.canvasW;
+el.canvas.height = activeProfile.canvasH;
 
 const ctx = el.canvas.getContext("2d", { alpha: false });
 const scratchCanvas = document.createElement("canvas");
@@ -194,16 +222,20 @@ const scratchCtx = scratchCanvas.getContext("2d");
 
 let renderToken = 0;
 let stampTimer = null;
+let prewarmTimer = null;
+let mobileUpgradeTimer = null;
 let stampedCount = 0;
 let pendingNextSet = null;
+let activeLayouts = [];
+let mobileSetUpgraded = false;
 const imageCache = new Map();
 
-function getCompositeUrl(item) {
+function getCompositeUrl(item, iiifSize = activeProfile.iiifSize) {
   const base = item.images.display || item.images.thumbnail;
-  return resizeIiif(base, COMPOSITE_IIIF_SIZE);
+  return resizeIiif(base, iiifSize);
 }
 
-function loadCorsImage(url) {
+function loadCorsImage(url, priority = "auto") {
   if (imageCache.has(url)) {
     return imageCache.get(url);
   }
@@ -211,36 +243,40 @@ function loadCorsImage(url) {
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.decoding = "async";
+    if ("fetchPriority" in img) {
+      img.fetchPriority = priority;
+    }
     img.addEventListener("load", () => resolve(img), { once: true });
     img.addEventListener("error", () => resolve(null), { once: true });
     img.src = url;
   });
   imageCache.set(url, promise);
-  // Keep cache bounded (~64 images = 4 sets)
-  if (imageCache.size > 64) {
+  // Keep cache bounded (~48 images on mobile, ~64 on desktop)
+  const maxCache = IS_MOBILE ? 48 : 64;
+  if (imageCache.size > maxCache) {
     const oldestKey = imageCache.keys().next().value;
     imageCache.delete(oldestKey);
   }
   return promise;
 }
 
-function clearCanvas() {
-  ctx.save();
-  ctx.globalCompositeOperation = "source-over";
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-  ctx.restore();
+function clearCanvas(targetCtx = ctx, profile = activeProfile) {
+  targetCtx.save();
+  targetCtx.globalCompositeOperation = "source-over";
+  targetCtx.globalAlpha = 1;
+  targetCtx.fillStyle = "#ffffff";
+  targetCtx.fillRect(0, 0, profile.canvasW, profile.canvasH);
+  targetCtx.restore();
 }
 
-function stampPrintOntoCanvas(img) {
+function stampPrintOntoContext(img, targetCtx, profile, jitterXNorm, jitterYNorm) {
   if (!img || !img.naturalWidth || !img.naturalHeight) return;
 
   const aspect = img.naturalWidth / img.naturalHeight;
-  let drawH = TARGET_PRINT_H;
+  let drawH = profile.printH;
   let drawW = Math.round(drawH * aspect);
-  if (drawW > MAX_PRINT_W) {
-    drawW = MAX_PRINT_W;
+  if (drawW > profile.maxPrintW) {
+    drawW = profile.maxPrintW;
     drawH = Math.round(drawW / aspect);
   }
 
@@ -290,24 +326,72 @@ function stampPrintOntoCanvas(img) {
   scratchCtx.restore();
 
   // Stamp onto the single high-res canvas with multiply blending and subtle alignment jitter
-  const jitterX = Math.round((Math.random() * 2 - 1) * 9);
-  const jitterY = Math.round((Math.random() * 2 - 1) * 6);
-  const dx = Math.round((CANVAS_W - drawW) / 2 + jitterX);
-  const dy = Math.round((CANVAS_H - drawH) / 2 + jitterY);
+  const scaleRatio = profile.canvasW / DESKTOP_PROFILE.canvasW;
+  const jitterX = Math.round(jitterXNorm * 9 * scaleRatio);
+  const jitterY = Math.round(jitterYNorm * 6 * scaleRatio);
+  const dx = Math.round((profile.canvasW - drawW) / 2 + jitterX);
+  const dy = Math.round((profile.canvasH - drawH) / 2 + jitterY);
 
-  ctx.save();
-  ctx.globalCompositeOperation = "multiply";
-  ctx.globalAlpha = LAYER_OPACITY;
-  ctx.drawImage(scratchCanvas, dx, dy);
-  ctx.restore();
+  targetCtx.save();
+  targetCtx.globalCompositeOperation = "multiply";
+  targetCtx.globalAlpha = LAYER_OPACITY;
+  targetCtx.drawImage(scratchCanvas, dx, dy);
+  targetCtx.restore();
 }
 
 function prewarmNextSet() {
   if (themeSets.length === 0) return;
-  const nextTheme = themeSets[themeIndex % themeSets.length];
-  const nextItems = dealTwentyFourFromTheme(nextTheme);
-  pendingNextSet = { theme: nextTheme, items: nextItems };
-  nextItems.forEach((item) => loadCorsImage(getCompositeUrl(item)));
+  const run = () => {
+    const nextTheme = themeSets[themeIndex % themeSets.length];
+    const nextItems = dealTwentyFourFromTheme(nextTheme);
+    pendingNextSet = { theme: nextTheme, items: nextItems };
+    nextItems.forEach((item) => loadCorsImage(getCompositeUrl(item, BASE_PROFILE.iiifSize), "low"));
+  };
+  window.clearTimeout(prewarmTimer);
+  if (IS_MOBILE) {
+    // Give mobile radio/CPU a brief breather before low-priority background prewarming
+    prewarmTimer = window.setTimeout(run, 450);
+  } else {
+    run();
+  }
+}
+
+async function upgradeMobileCanvasToHd() {
+  if (!IS_MOBILE || mobileSetUpgraded || activeLayouts.length === 0) return;
+  mobileSetUpgraded = true;
+  const token = renderToken;
+  const layouts = activeLayouts;
+
+  const imgs = await Promise.all(
+    layouts.map((l) => loadCorsImage(getCompositeUrl(l.item, MOBILE_HD_PROFILE.iiifSize), "high"))
+  );
+  if (token !== renderToken) return;
+
+  // Composite all 16 HD prints offscreen and swap onto the visible canvas in one flicker-free frame
+  const hdCanvas = document.createElement("canvas");
+  hdCanvas.width = MOBILE_HD_PROFILE.canvasW;
+  hdCanvas.height = MOBILE_HD_PROFILE.canvasH;
+  const hdCtx = hdCanvas.getContext("2d", { alpha: false });
+  clearCanvas(hdCtx, MOBILE_HD_PROFILE);
+
+  imgs.forEach((img, i) => {
+    if (img) {
+      stampPrintOntoContext(img, hdCtx, MOBILE_HD_PROFILE, layouts[i].jitterXNorm, layouts[i].jitterYNorm);
+    }
+  });
+
+  if (token !== renderToken) return;
+  activeProfile = MOBILE_HD_PROFILE;
+  el.canvas.width = MOBILE_HD_PROFILE.canvasW;
+  el.canvas.height = MOBILE_HD_PROFILE.canvasH;
+  el.canvas.dataset.resTier = "mobile-hd";
+  ctx.drawImage(hdCanvas, 0, 0);
+}
+
+function scheduleMobileHdUpgradeIfNeeded() {
+  if (!IS_MOBILE || mobileSetUpgraded || zoom < 1.6) return;
+  window.clearTimeout(mobileUpgradeTimer);
+  mobileUpgradeTimer = window.setTimeout(upgradeMobileCanvasToHd, 180);
 }
 
 function showNextSet() {
@@ -316,9 +400,19 @@ function showNextSet() {
   renderToken += 1;
   const token = renderToken;
   window.clearTimeout(stampTimer);
+  window.clearTimeout(prewarmTimer);
+  window.clearTimeout(mobileUpgradeTimer);
+
+  activeProfile = BASE_PROFILE;
+  mobileSetUpgraded = false;
+  if (el.canvas.width !== activeProfile.canvasW || el.canvas.height !== activeProfile.canvasH) {
+    el.canvas.width = activeProfile.canvasW;
+    el.canvas.height = activeProfile.canvasH;
+  }
+  el.canvas.dataset.resTier = IS_MOBILE ? "mobile-fast" : "desktop";
 
   // Instant clean clear in one click
-  clearCanvas();
+  clearCanvas(ctx, activeProfile);
   stampedCount = 0;
   el.canvas.dataset.stampedCount = "0";
 
@@ -337,6 +431,11 @@ function showNextSet() {
 
   activeTheme = theme;
   activeItems = items;
+  activeLayouts = activeItems.map((item) => ({
+    item,
+    jitterXNorm: Math.random() * 2 - 1,
+    jitterYNorm: Math.random() * 2 - 1,
+  }));
 
   el.setIndicator.textContent = `Rijksmuseum, Amsterdam · CC0 · ${theme.label}`;
   if (el.btnSources) {
@@ -347,7 +446,7 @@ function showNextSet() {
     renderAttributionList();
   }
 
-  // Load all 16 high-res images in parallel and stamp them one-by-one over ~1s
+  // Load all 16 images in parallel and stamp them one-by-one
   const readyQueue = [];
   let finishedLoads = 0;
   let isPumping = false;
@@ -356,16 +455,23 @@ function showNextSet() {
     if (token !== renderToken) return;
     if (readyQueue.length === 0) {
       isPumping = false;
-      if (finishedLoads >= activeItems.length) {
+      if (finishedLoads >= activeLayouts.length) {
         prewarmNextSet();
+        scheduleMobileHdUpgradeIfNeeded();
       }
       return;
     }
 
     isPumping = true;
-    const img = readyQueue.shift();
-    if (img) {
-      stampPrintOntoCanvas(img);
+    const entry = readyQueue.shift();
+    if (entry?.img) {
+      stampPrintOntoContext(
+        entry.img,
+        ctx,
+        activeProfile,
+        entry.layout.jitterXNorm,
+        entry.layout.jitterYNorm
+      );
       stampedCount += 1;
       el.canvas.dataset.stampedCount = String(stampedCount);
     }
@@ -374,11 +480,11 @@ function showNextSet() {
     stampTimer = window.setTimeout(pumpNextStamp, STAMP_INTERVAL_MS);
   };
 
-  activeItems.forEach((item) => {
-    loadCorsImage(getCompositeUrl(item)).then((img) => {
+  activeLayouts.forEach((layout) => {
+    loadCorsImage(getCompositeUrl(layout.item, activeProfile.iiifSize), "high").then((img) => {
       if (token !== renderToken) return;
       finishedLoads += 1;
-      if (img) readyQueue.push(img);
+      if (img) readyQueue.push({ img, layout });
       if (!isPumping) {
         pumpNextStamp();
       }
@@ -498,6 +604,7 @@ function zoomAt(nextZoom, clientX = null, clientY = null) {
 
   zoom = clamped;
   applyTransform();
+  scheduleMobileHdUpgradeIfNeeded();
 }
 
 function resetZoom() {
