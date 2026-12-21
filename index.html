@@ -22,11 +22,11 @@
     <h1 class="app-title">Palimpsest</h1>
     <button
       id="btn-mode"
-      class="mode-toggle"
+      class="mode-toggle is-continual"
       type="button"
-      aria-pressed="false"
-      aria-label="Static mode. Switch to continual morphing mode."
-      title="Static mode — click for continual"
+      aria-pressed="true"
+      aria-label="Continual mode. Switch to static mode."
+      title="Continual mode — click for static"
     >
       <svg class="mode-icon icon-static" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
@@ -44,7 +44,7 @@
     class="canvas-surface"
     role="button"
     tabindex="0"
-    aria-label="16 aligned Rijksmuseum prints. Scroll or pinch to zoom, drag to pan, click anywhere or press Space for the next set."
+    aria-label="Aligned Rijksmuseum prints. Scroll or pinch to zoom, drag to pan, click anywhere or press Space for the next set."
   >
     <div id="layer-stack" class="shape-center">
       <canvas id="palimpsest-canvas" class="palimpsest-canvas" width="2400" height="2000"></canvas>
@@ -52,7 +52,7 @@
   </main>
 
   <footer class="quiet-footer">
-    <span id="set-indicator" class="quiet-credit">Rijksmuseum, Amsterdam · CC0</span>
+    <span id="set-indicator" class="quiet-credit">Rijksmuseum</span>
     <div class="footer-actions">
       <div class="zoom-controls" aria-label="Canvas zoom">
         <button id="btn-zoom-out" class="quiet-btn zoom-step" type="button" aria-label="Zoom out">&minus;</button>

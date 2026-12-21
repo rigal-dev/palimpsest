@@ -420,7 +420,7 @@ const CONTINUAL_INITIAL_STAGGER_MS = 55;
 const CONTINUAL_INITIAL_FADE_MS = 320;
 const CONTINUAL_BUFFER_TARGET = 6;
 
-let appMode = "static"; // "static" | "continual"
+let appMode = "continual"; // "static" | "continual"
 let continualRafId = null;
 let continualSlots = [];
 let continualReadyBuffer = [];
@@ -570,7 +570,7 @@ function startContinualOnTheme(theme) {
   el.canvas.dataset.continualActive = "0";
   el.canvas.dataset.continualSwaps = "0";
 
-  el.setIndicator.textContent = `Rijksmuseum, Amsterdam · CC0 · ${theme.label}`;
+  el.setIndicator.textContent = `Rijksmuseum · ${theme.label}`;
   refillContinualBuffer(theme, token);
 
   const tick = (now) => {
@@ -752,7 +752,7 @@ function showNextSet() {
     jitterYNorm: Math.random() * 2 - 1,
   }));
 
-  el.setIndicator.textContent = `Rijksmuseum, Amsterdam · CC0 · ${theme.label}`;
+  el.setIndicator.textContent = `Rijksmuseum · ${theme.label}`;
   if (el.btnSources) {
     el.btnSources.textContent = `Sources (${activeItems.length})`;
   }
@@ -1122,7 +1122,8 @@ async function init() {
     })
     .filter((t) => t.items.length > 0);
 
-  showNextSet();
+  updateModeToggleUi();
+  handleCanvasAdvance();
 }
 
 init();
