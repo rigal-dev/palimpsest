@@ -75,10 +75,10 @@ body {
 
   .palimpsest-canvas {
     flex: 0 0 auto;
-    width: 124vw;
+    width: 155vw;
     height: auto;
     max-width: none;
-    max-height: 76vh;
+    max-height: 92vh;
   }
 }
 
