@@ -94,6 +94,9 @@ function resizeIiif(url, size) {
   return /\/full\/[^/]+\//.test(url) ? url.replace(/\/full\/[^/]+\//, `/full/${size}/`) : url;
 }
 
+const BAD_TITLE_RE =
+  /\b(twee|drie|vier|vijf|zes|zeven|acht|twaalf|meerdere|verschillende|diverse|groep|menigte|kudde|paar|koppel|echtpaar|familie|gezelschap|landschap|riviergezicht|stadsgezicht|zeegezicht|dorpsgezicht|gezicht op|zicht op|slag bij|veldslag|zeeslag|belegering|stoet|optocht|intocht|markt|feest|kermis|allegorie|tafereel|scène|interieur|blad met|vel met|serie van|titelpagina|titelblad|kaart van|plattegrond|ontwerpen voor|studies van|studieblad|schetsblad|two|three|four|five|six|several|various|group|crowd|herd|pair|couple|family|landscape|seascape|cityscape|view of|battle|siege|procession|market|feast|allegory|scene|interior|sheet with|title page|map of|plan of|studies of)\b/i;
+
 async function resolveDcPrint(lodUri, theme) {
   try {
     const u = new URL(lodUri);
@@ -101,12 +104,14 @@ async function resolveDcPrint(lodUri, theme) {
     const res = await fetch(u.toString(), { headers: { Accept: "application/ld+json, application/json" } });
     if (!res.ok) return null;
     const payload = await res.json();
+    const title = extractText(payload?.title) || "Untitled";
+    if (BAD_TITLE_RE.test(title)) return null;
     const imageUrl = extractImageUrl(payload);
     if (!imageUrl) return null;
     const identifier = extractText(payload?.identifier) || lodUri.replace(/\/+$/, "").split("/").pop();
     return {
       objectNumber: identifier,
-      title: extractText(payload?.title) || "Untitled",
+      title,
       artist: extractText(payload?.creator) || "Unknown Artist",
       date: extractText(payload?.date) || "",
       institution: INSTITUTION_CREDIT,
@@ -221,6 +226,79 @@ el.canvas.height = activeProfile.canvasH;
 const ctx = el.canvas.getContext("2d", { alpha: false });
 const scratchCanvas = document.createElement("canvas");
 const scratchCtx = scratchCanvas.getContext("2d");
+const analysisCanvas = document.createElement("canvas");
+analysisCanvas.width = 32;
+analysisCanvas.height = 32;
+const analysisCtx = analysisCanvas.getContext("2d", { willReadFrequently: true });
+
+const MIN_INK_DENSITY = 0.025;
+const MAX_INK_DENSITY = 0.62;
+const CENTROID_NUDGE = 0.55;
+const MAX_CENTROID_SHIFT = 0.12;
+
+function analyzePrintMetrics(img, theme = null) {
+  if (!img || !img.naturalWidth || !img.naturalHeight) {
+    return { reject: true, offsetX: 0, offsetY: 0, meanInk: 0 };
+  }
+
+  const aspect = img.naturalWidth / img.naturalHeight;
+  if (theme && theme.aspectMin && theme.aspectMax) {
+    if (aspect < theme.aspectMin || aspect > theme.aspectMax) {
+      return { reject: true, offsetX: 0, offsetY: 0, meanInk: 0 };
+    }
+  }
+
+  if (img.__palimpsestMetrics) {
+    return img.__palimpsestMetrics;
+  }
+
+  try {
+    analysisCtx.clearRect(0, 0, 32, 32);
+    analysisCtx.save();
+    analysisCtx.filter = "contrast(1.48) brightness(1.18) saturate(0.45)";
+    analysisCtx.drawImage(img, 0, 0, 32, 32);
+    analysisCtx.restore();
+
+    const data = analysisCtx.getImageData(0, 0, 32, 32).data;
+    let totalInk = 0;
+    let weightSum = 0;
+    let wx = 0;
+    let wy = 0;
+
+    for (let y = 0; y < 32; y++) {
+      for (let x = 0; x < 32; x++) {
+        const idx = (y * 32 + x) * 4;
+        const lum = (0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2]) / 255;
+        const ink = Math.max(0, 1 - lum);
+        totalInk += ink;
+        // Weight by ink^2 so focal dark subject matter guides the centroid
+        const w = ink * ink;
+        if (w > 0.01) {
+          weightSum += w;
+          wx += ((x + 0.5) / 32 - 0.5) * w;
+          wy += ((y + 0.5) / 32 - 0.5) * w;
+        }
+      }
+    }
+
+    const meanInk = totalInk / (32 * 32);
+    const reject = meanInk < MIN_INK_DENSITY || meanInk > MAX_INK_DENSITY;
+    let offsetX = 0;
+    let offsetY = 0;
+    if (weightSum > 0) {
+      const cx = wx / weightSum;
+      const cy = wy / weightSum;
+      offsetX = Math.max(-MAX_CENTROID_SHIFT, Math.min(MAX_CENTROID_SHIFT, -cx * CENTROID_NUDGE));
+      offsetY = Math.max(-MAX_CENTROID_SHIFT, Math.min(MAX_CENTROID_SHIFT, -cy * CENTROID_NUDGE));
+    }
+
+    const metrics = { reject, offsetX, offsetY, meanInk };
+    img.__palimpsestMetrics = metrics;
+    return metrics;
+  } catch {
+    return { reject: false, offsetX: 0, offsetY: 0, meanInk: 0.2 };
+  }
+}
 
 let renderToken = 0;
 let stampTimer = null;
@@ -248,8 +326,16 @@ function loadCorsImage(url, priority = "auto") {
     if ("fetchPriority" in img) {
       img.fetchPriority = priority;
     }
+    let triedFallback = false;
     img.addEventListener("load", () => resolve(img), { once: true });
-    img.addEventListener("error", () => resolve(null), { once: true });
+    img.addEventListener("error", () => {
+      if (!triedFallback && /\/full\/\d+,\//.test(img.src)) {
+        triedFallback = true;
+        img.src = resizeIiif(img.src, "max");
+      } else {
+        resolve(null);
+      }
+    });
     img.src = url;
   });
   imageCache.set(url, promise);
@@ -271,8 +357,9 @@ function clearCanvas(targetCtx = ctx, profile = activeProfile) {
   targetCtx.restore();
 }
 
-function stampPrintOntoContext(img, targetCtx, profile, jitterXNorm, jitterYNorm) {
-  if (!img || !img.naturalWidth || !img.naturalHeight) return;
+function stampPrintOntoContext(img, targetCtx, profile, jitterXNorm, jitterYNorm, theme = null) {
+  const metrics = analyzePrintMetrics(img, theme);
+  if (metrics.reject) return false;
 
   const aspect = img.naturalWidth / img.naturalHeight;
   let drawH = profile.printH;
@@ -327,18 +414,21 @@ function stampPrintOntoContext(img, targetCtx, profile, jitterXNorm, jitterYNorm
 
   scratchCtx.restore();
 
-  // Stamp onto the single high-res canvas with multiply blending and subtle alignment jitter
+  // Stamp onto the single high-res canvas with soft ink-centroid nudging and subtle alignment jitter
   const scaleRatio = profile.canvasW / DESKTOP_PROFILE.canvasW;
+  const centroidDx = Math.round(metrics.offsetX * drawW);
+  const centroidDy = Math.round(metrics.offsetY * drawH);
   const jitterX = Math.round(jitterXNorm * 9 * scaleRatio);
   const jitterY = Math.round(jitterYNorm * 6 * scaleRatio);
-  const dx = Math.round((profile.canvasW - drawW) / 2 + jitterX);
-  const dy = Math.round((profile.canvasH - drawH) / 2 + jitterY);
+  const dx = Math.round((profile.canvasW - drawW) / 2 + centroidDx + jitterX);
+  const dy = Math.round((profile.canvasH - drawH) / 2 + centroidDy + jitterY);
 
   targetCtx.save();
   targetCtx.globalCompositeOperation = "multiply";
   targetCtx.globalAlpha = LAYER_OPACITY;
   targetCtx.drawImage(scratchCanvas, dx, dy);
   targetCtx.restore();
+  return true;
 }
 
 function prewarmNextSet() {
@@ -442,8 +532,9 @@ function pullOneFromTheme(theme) {
   return item;
 }
 
-function prepareFeatheredPrint(img, profile, jitterXNorm, jitterYNorm) {
-  if (!img || !img.naturalWidth || !img.naturalHeight) return null;
+function prepareFeatheredPrint(img, profile, jitterXNorm, jitterYNorm, theme = null) {
+  const metrics = analyzePrintMetrics(img, theme);
+  if (metrics.reject) return null;
 
   const aspect = img.naturalWidth / img.naturalHeight;
   let drawH = profile.printH;
@@ -498,10 +589,12 @@ function prepareFeatheredPrint(img, profile, jitterXNorm, jitterYNorm) {
   octx.restore();
 
   const scaleRatio = profile.canvasW / DESKTOP_PROFILE.canvasW;
+  const centroidDx = Math.round(metrics.offsetX * drawW);
+  const centroidDy = Math.round(metrics.offsetY * drawH);
   const jitterX = Math.round(jitterXNorm * 9 * scaleRatio);
   const jitterY = Math.round(jitterYNorm * 6 * scaleRatio);
-  const dx = Math.round((profile.canvasW - drawW) / 2 + jitterX);
-  const dy = Math.round((profile.canvasH - drawH) / 2 + jitterY);
+  const dx = Math.round((profile.canvasW - drawW) / 2 + centroidDx + jitterX);
+  const dy = Math.round((profile.canvasH - drawH) / 2 + centroidDy + jitterY);
 
   return { canvas: off, dx, dy };
 }
@@ -530,7 +623,8 @@ function refillContinualBuffer(theme, token) {
         img,
         CONTINUAL_PROFILE,
         Math.random() * 2 - 1,
-        Math.random() * 2 - 1
+        Math.random() * 2 - 1,
+        theme
       );
       if (prepared) {
         continualReadyBuffer.push({ item, prepared });
@@ -762,16 +856,50 @@ function showNextSet() {
     renderAttributionList();
   }
 
-  // Load all 16 images in parallel and stamp them one-by-one
+  // Load 16 images in parallel, automatically replacing tonal/aspect outliers
   const readyQueue = [];
-  let finishedLoads = 0;
+  let pendingRequests = 0;
+  let replacementBudget = 8;
   let isPumping = false;
+
+  const enqueueItem = (layout) => {
+    pendingRequests += 1;
+    loadCorsImage(getCompositeUrl(layout.item, activeProfile.iiifSize), "high").then((img) => {
+      pendingRequests = Math.max(0, pendingRequests - 1);
+      if (token !== renderToken) return;
+      const metrics = analyzePrintMetrics(img, theme);
+      if (metrics.reject) {
+        if (replacementBudget > 0) {
+          replacementBudget -= 1;
+          const spare = pullOneFromTheme(theme);
+          if (spare) {
+            const spareLayout = {
+              item: spare,
+              jitterXNorm: Math.random() * 2 - 1,
+              jitterYNorm: Math.random() * 2 - 1,
+            };
+            activeLayouts.push(spareLayout);
+            enqueueItem(spareLayout);
+          }
+        }
+        if (pendingRequests === 0 && readyQueue.length === 0) {
+          prewarmNextSet();
+          scheduleMobileHdUpgradeIfNeeded();
+        }
+        return;
+      }
+      readyQueue.push({ img, layout });
+      if (!isPumping) {
+        pumpNextStamp();
+      }
+    });
+  };
 
   const pumpNextStamp = () => {
     if (token !== renderToken) return;
     if (readyQueue.length === 0) {
       isPumping = false;
-      if (finishedLoads >= activeLayouts.length) {
+      if (pendingRequests === 0) {
         prewarmNextSet();
         scheduleMobileHdUpgradeIfNeeded();
       }
@@ -780,32 +908,26 @@ function showNextSet() {
 
     isPumping = true;
     const entry = readyQueue.shift();
-    if (entry?.img) {
-      stampPrintOntoContext(
+    if (entry?.img && stampedCount < SET_SIZE) {
+      const ok = stampPrintOntoContext(
         entry.img,
         ctx,
         activeProfile,
         entry.layout.jitterXNorm,
-        entry.layout.jitterYNorm
+        entry.layout.jitterYNorm,
+        theme
       );
-      stampedCount += 1;
-      el.canvas.dataset.stampedCount = String(stampedCount);
+      if (ok) {
+        stampedCount += 1;
+        el.canvas.dataset.stampedCount = String(stampedCount);
+      }
     }
 
     // Hold isPumping during the cooldown so cached images always stamp one-by-one
     stampTimer = window.setTimeout(pumpNextStamp, STAMP_INTERVAL_MS);
   };
 
-  activeLayouts.forEach((layout) => {
-    loadCorsImage(getCompositeUrl(layout.item, activeProfile.iiifSize), "high").then((img) => {
-      if (token !== renderToken) return;
-      finishedLoads += 1;
-      if (img) readyQueue.push({ img, layout });
-      if (!isPumping) {
-        pumpNextStamp();
-      }
-    });
-  });
+  activeLayouts.forEach(enqueueItem);
 }
 
 function renderAttributionList() {
@@ -1153,6 +1275,8 @@ async function init() {
         slug: t.slug,
         label: t.label,
         nextPageUrl: t.nextPageUrl || null,
+        aspectMin: t.aspectMin || null,
+        aspectMax: t.aspectMax || null,
         isFetching: false,
         items: themeItems,
         seenIds: new Set(themeItems.map((it) => it.objectNumber)),
