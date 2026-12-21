@@ -90,8 +90,10 @@ function extractImageUrl(payload) {
   return "";
 }
 
+const IIIF_REGION_SIZE_RE = /\/(full|pct:[^/]+)\/[^/]+\//;
+
 function resizeIiif(url, size) {
-  return /\/full\/[^/]+\//.test(url) ? url.replace(/\/full\/[^/]+\//, `/full/${size}/`) : url;
+  return IIIF_REGION_SIZE_RE.test(url) ? url.replace(IIIF_REGION_SIZE_RE, `/$1/${size}/`) : url;
 }
 
 const BAD_TITLE_RE =
@@ -323,10 +325,9 @@ const imageCache = new Map();
 
 function getCompositeUrl(item, iiifSize = activeProfile.iiifSize) {
   const base = item.images.display || item.images.thumbnail;
-  if (/\/full\/[^/]+\//.test(base)) {
+  if (IIIF_REGION_SIZE_RE.test(base)) {
     return resizeIiif(base, iiifSize);
   }
-  // Non-IIIF CDN (e.g. The Met): use full-res master for desktop static / mobile HD, display for fast/continual
   const numericSize = parseInt(iiifSize, 10) || 1000;
   if (numericSize >= 1200 && item.images.master) {
     return item.images.master;
@@ -348,7 +349,7 @@ function loadCorsImage(url, priority = "auto") {
     let triedFallback = false;
     img.addEventListener("load", () => resolve(img), { once: true });
     img.addEventListener("error", () => {
-      if (!triedFallback && /\/full\/\d+,\//.test(img.src)) {
+      if (!triedFallback && /\/(?:full|pct:[^/]+)\/\d+,\//.test(img.src)) {
         triedFallback = true;
         img.src = resizeIiif(img.src, "max");
       } else {
@@ -376,17 +377,64 @@ function clearCanvas(targetCtx = ctx, profile = activeProfile) {
   targetCtx.restore();
 }
 
-function stampPrintOntoContext(img, targetCtx, profile, jitterXNorm, jitterYNorm, theme = null) {
-  const metrics = analyzePrintMetrics(img, theme);
-  if (metrics.reject) return false;
+const SUBJECT_ALIGN_STRENGTH = 0.86;
+const MAX_ALIGN_SHIFT = 0.18;
+
+function computeAlignedPlacement(img, profile, jitterXNorm, jitterYNorm, theme = null, item = null) {
+  if (!img || !img.naturalWidth || !img.naturalHeight) return null;
 
   const aspect = img.naturalWidth / img.naturalHeight;
-  let drawH = profile.printH;
-  let drawW = Math.round(drawH * aspect);
-  if (drawW > profile.maxPrintW) {
-    drawW = profile.maxPrintW;
-    drawH = Math.round(drawW / aspect);
+  let sc = 1;
+  let shiftX = 0;
+  let shiftY = 0;
+
+  if (Array.isArray(item?.calib) && item.calib.length >= 3) {
+    const [cx, cy, rawSc] = item.calib;
+    sc = rawSc || 1;
+    const targetCy = theme?.targetCy ?? 0.49;
+    shiftX = Math.max(-MAX_ALIGN_SHIFT, Math.min(MAX_ALIGN_SHIFT, (0.5 - cx) * SUBJECT_ALIGN_STRENGTH));
+    shiftY = Math.max(-MAX_ALIGN_SHIFT, Math.min(MAX_ALIGN_SHIFT, (targetCy - cy) * SUBJECT_ALIGN_STRENGTH));
+  } else {
+    const metrics = analyzePrintMetrics(img, theme);
+    if (metrics.reject) return null;
+    shiftX = metrics.offsetX;
+    shiftY = metrics.offsetY;
   }
+
+  let drawW;
+  let drawH;
+  if (aspect > 1.05) {
+    drawW = Math.min(Math.round(profile.canvasW * 0.94), Math.round(profile.maxPrintW * 0.86 * sc));
+    drawH = Math.max(40, Math.round(drawW / aspect));
+    const capH = Math.round(profile.canvasH * 0.94);
+    if (drawH > capH) {
+      drawH = capH;
+      drawW = Math.round(drawH * aspect);
+    }
+  } else {
+    drawH = Math.min(Math.round(profile.canvasH * 0.95), Math.round(profile.printH * 0.88 * sc));
+    drawW = Math.max(40, Math.round(drawH * aspect));
+    if (drawW > profile.maxPrintW) {
+      drawW = profile.maxPrintW;
+      drawH = Math.round(drawW / aspect);
+    }
+  }
+
+  const scaleRatio = profile.canvasW / DESKTOP_HD_PROFILE.canvasW;
+  const centroidDx = Math.round(shiftX * drawW);
+  const centroidDy = Math.round(shiftY * drawH);
+  const jitterX = Math.round(jitterXNorm * 5 * scaleRatio);
+  const jitterY = Math.round(jitterYNorm * 3.5 * scaleRatio);
+  const dx = Math.round((profile.canvasW - drawW) / 2 + centroidDx + jitterX);
+  const dy = Math.round((profile.canvasH - drawH) / 2 + centroidDy + jitterY);
+
+  return { drawW, drawH, dx, dy };
+}
+
+function stampPrintOntoContext(img, targetCtx, profile, jitterXNorm, jitterYNorm, theme = null, item = null) {
+  const placement = computeAlignedPlacement(img, profile, jitterXNorm, jitterYNorm, theme, item);
+  if (!placement) return false;
+  const { drawW, drawH, dx, dy } = placement;
 
   // Reuse fixed-size scratchCanvas without reallocating GPU backing memory per stamp
   scratchCtx.clearRect(0, 0, drawW + 2, drawH + 2);
@@ -432,15 +480,6 @@ function stampPrintOntoContext(img, targetCtx, profile, jitterXNorm, jitterYNorm
 
   scratchCtx.restore();
 
-  // Stamp onto the single high-res canvas with soft ink-centroid nudging and subtle alignment jitter
-  const scaleRatio = profile.canvasW / DESKTOP_HD_PROFILE.canvasW;
-  const centroidDx = Math.round(metrics.offsetX * drawW);
-  const centroidDy = Math.round(metrics.offsetY * drawH);
-  const jitterX = Math.round(jitterXNorm * 9 * scaleRatio);
-  const jitterY = Math.round(jitterYNorm * 6 * scaleRatio);
-  const dx = Math.round((profile.canvasW - drawW) / 2 + centroidDx + jitterX);
-  const dy = Math.round((profile.canvasH - drawH) / 2 + centroidDy + jitterY);
-
   targetCtx.save();
   targetCtx.globalCompositeOperation = "multiply";
   targetCtx.globalAlpha = LAYER_OPACITY;
@@ -484,7 +523,15 @@ async function upgradeStaticCanvasToHd() {
 
   imgs.forEach((img, i) => {
     if (img) {
-      stampPrintOntoContext(img, hdCtx, HD_PROFILE, layouts[i].jitterXNorm, layouts[i].jitterYNorm, theme);
+      stampPrintOntoContext(
+        img,
+        hdCtx,
+        HD_PROFILE,
+        layouts[i].jitterXNorm,
+        layouts[i].jitterYNorm,
+        theme,
+        layouts[i].item
+      );
     }
   });
 
@@ -548,17 +595,10 @@ function pullOneFromTheme(theme) {
   return item;
 }
 
-function prepareFeatheredPrint(img, profile, jitterXNorm, jitterYNorm, theme = null) {
-  const metrics = analyzePrintMetrics(img, theme);
-  if (metrics.reject) return null;
-
-  const aspect = img.naturalWidth / img.naturalHeight;
-  let drawH = profile.printH;
-  let drawW = Math.round(drawH * aspect);
-  if (drawW > profile.maxPrintW) {
-    drawW = profile.maxPrintW;
-    drawH = Math.round(drawW / aspect);
-  }
+function prepareFeatheredPrint(img, profile, jitterXNorm, jitterYNorm, theme = null, item = null) {
+  const placement = computeAlignedPlacement(img, profile, jitterXNorm, jitterYNorm, theme, item);
+  if (!placement) return null;
+  const { drawW, drawH, dx, dy } = placement;
 
   const off = document.createElement("canvas");
   off.width = drawW;
@@ -604,14 +644,6 @@ function prepareFeatheredPrint(img, profile, jitterXNorm, jitterYNorm, theme = n
 
   octx.restore();
 
-  const scaleRatio = profile.canvasW / DESKTOP_HD_PROFILE.canvasW;
-  const centroidDx = Math.round(metrics.offsetX * drawW);
-  const centroidDy = Math.round(metrics.offsetY * drawH);
-  const jitterX = Math.round(jitterXNorm * 9 * scaleRatio);
-  const jitterY = Math.round(jitterYNorm * 6 * scaleRatio);
-  const dx = Math.round((profile.canvasW - drawW) / 2 + centroidDx + jitterX);
-  const dy = Math.round((profile.canvasH - drawH) / 2 + centroidDy + jitterY);
-
   return { canvas: off, dx, dy };
 }
 
@@ -640,7 +672,8 @@ function refillContinualBuffer(theme, token) {
         CONTINUAL_PROFILE,
         Math.random() * 2 - 1,
         Math.random() * 2 - 1,
-        theme
+        theme,
+        item
       );
       if (prepared) {
         continualReadyBuffer.push({ item, prepared });
@@ -786,6 +819,7 @@ function expandCompactItem(raw, theme) {
     theme: theme.slug,
     themeLabel: theme.label,
     aspect: raw.r || null,
+    calib: Array.isArray(raw.c) ? raw.c : null,
     images: {
       thumbnail: raw.s,
       display: raw.i,
@@ -946,8 +980,9 @@ async function showNextSet() {
     loadCorsImage(getCompositeUrl(layout.item, activeProfile.iiifSize), "high").then((img) => {
       pendingRequests = Math.max(0, pendingRequests - 1);
       if (token !== renderToken) return;
-      const metrics = analyzePrintMetrics(img, theme);
-      if (metrics.reject) {
+      const hasCalib = Array.isArray(layout.item?.calib) && layout.item.calib.length >= 3;
+      const rejected = !img || (!hasCalib && analyzePrintMetrics(img, theme).reject);
+      if (rejected) {
         if (replacementBudget > 0) {
           replacementBudget -= 1;
           const spare = pullOneFromTheme(theme);
@@ -996,7 +1031,8 @@ async function showNextSet() {
           activeProfile,
           entry.layout.jitterXNorm,
           entry.layout.jitterYNorm,
-          theme
+          theme,
+          entry.layout.item
         );
         if (ok) {
           stampedCount += 1;
@@ -1379,6 +1415,7 @@ async function init() {
     nextPageUrl: t.nextPageUrl || null,
     aspectMin: t.aspectMin || null,
     aspectMax: t.aspectMax || null,
+    targetCy: t.targetCy || 0.49,
     isFetching: false,
     loaded: false,
     loadPromise: null,
