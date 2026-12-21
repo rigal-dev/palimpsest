@@ -23,6 +23,7 @@ const el = {
   layerStack: document.getElementById("layer-stack"),
   canvas: document.getElementById("palimpsest-canvas"),
   setIndicator: document.getElementById("set-indicator"),
+  btnMode: document.getElementById("btn-mode"),
   btnZoomIn: document.getElementById("btn-zoom-in"),
   btnZoomOut: document.getElementById("btn-zoom-out"),
   btnZoomReset: document.getElementById("btn-zoom-reset"),
@@ -394,6 +395,314 @@ function scheduleMobileHdUpgradeIfNeeded() {
   mobileUpgradeTimer = window.setTimeout(upgradeMobileCanvasToHd, 180);
 }
 
+const CONTINUAL_DESKTOP_PROFILE = {
+  canvasW: 1400,
+  canvasH: 1166,
+  printH: 1050,
+  maxPrintW: 1280,
+  iiifSize: "1000,",
+};
+
+const CONTINUAL_MOBILE_PROFILE = {
+  canvasW: 1000,
+  canvasH: 834,
+  printH: 750,
+  maxPrintW: 916,
+  iiifSize: "600,",
+};
+
+const CONTINUAL_PROFILE = IS_MOBILE ? CONTINUAL_MOBILE_PROFILE : CONTINUAL_DESKTOP_PROFILE;
+const CONTINUAL_COUNT = 12;
+const CONTINUAL_OPACITY = 0.21;
+const CONTINUAL_SWAP_MS = 340;
+const CONTINUAL_FADE_MS = 720;
+const CONTINUAL_INITIAL_STAGGER_MS = 55;
+const CONTINUAL_INITIAL_FADE_MS = 320;
+const CONTINUAL_BUFFER_TARGET = 6;
+
+let appMode = "static"; // "static" | "continual"
+let continualRafId = null;
+let continualSlots = [];
+let continualReadyBuffer = [];
+let continualInFlight = 0;
+let continualLastSwapAt = 0;
+let continualLastInitialAt = 0;
+let continualSwapCount = 0;
+
+function pullOneFromTheme(theme) {
+  if (!theme || theme.items.length === 0) return null;
+  if (theme.queue.length === 0) {
+    theme.queue = shuffleCopy(theme.items);
+  }
+  const item = theme.queue.shift();
+  if (theme.queue.length < 16 && theme.nextPageUrl) {
+    prefetchMoreForTheme(theme, 24);
+  }
+  return item;
+}
+
+function prepareFeatheredPrint(img, profile, jitterXNorm, jitterYNorm) {
+  if (!img || !img.naturalWidth || !img.naturalHeight) return null;
+
+  const aspect = img.naturalWidth / img.naturalHeight;
+  let drawH = profile.printH;
+  let drawW = Math.round(drawH * aspect);
+  if (drawW > profile.maxPrintW) {
+    drawW = profile.maxPrintW;
+    drawH = Math.round(drawW / aspect);
+  }
+
+  const off = document.createElement("canvas");
+  off.width = drawW;
+  off.height = drawH;
+  const octx = off.getContext("2d");
+
+  octx.save();
+  octx.globalCompositeOperation = "source-over";
+  octx.filter = "contrast(1.48) brightness(1.18) saturate(0.45)";
+  octx.drawImage(img, 0, 0, drawW, drawH);
+  octx.restore();
+
+  octx.save();
+  octx.globalCompositeOperation = "destination-in";
+
+  const hGrad = octx.createLinearGradient(0, 0, drawW, 0);
+  hGrad.addColorStop(0.0, "rgba(0, 0, 0, 0)");
+  hGrad.addColorStop(0.06, "rgba(0, 0, 0, 0.15)");
+  hGrad.addColorStop(0.13, "rgba(0, 0, 0, 0.5)");
+  hGrad.addColorStop(0.21, "rgba(0, 0, 0, 0.85)");
+  hGrad.addColorStop(0.28, "rgba(0, 0, 0, 1)");
+  hGrad.addColorStop(0.72, "rgba(0, 0, 0, 1)");
+  hGrad.addColorStop(0.79, "rgba(0, 0, 0, 0.85)");
+  hGrad.addColorStop(0.87, "rgba(0, 0, 0, 0.5)");
+  hGrad.addColorStop(0.94, "rgba(0, 0, 0, 0.15)");
+  hGrad.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+  octx.fillStyle = hGrad;
+  octx.fillRect(0, 0, drawW, drawH);
+
+  const vGrad = octx.createLinearGradient(0, 0, 0, drawH);
+  vGrad.addColorStop(0.0, "rgba(0, 0, 0, 0)");
+  vGrad.addColorStop(0.06, "rgba(0, 0, 0, 0.15)");
+  vGrad.addColorStop(0.13, "rgba(0, 0, 0, 0.5)");
+  vGrad.addColorStop(0.21, "rgba(0, 0, 0, 0.85)");
+  vGrad.addColorStop(0.28, "rgba(0, 0, 0, 1)");
+  vGrad.addColorStop(0.72, "rgba(0, 0, 0, 1)");
+  vGrad.addColorStop(0.79, "rgba(0, 0, 0, 0.85)");
+  vGrad.addColorStop(0.87, "rgba(0, 0, 0, 0.5)");
+  vGrad.addColorStop(0.94, "rgba(0, 0, 0, 0.15)");
+  vGrad.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+  octx.fillStyle = vGrad;
+  octx.fillRect(0, 0, drawW, drawH);
+
+  octx.restore();
+
+  const scaleRatio = profile.canvasW / DESKTOP_PROFILE.canvasW;
+  const jitterX = Math.round(jitterXNorm * 9 * scaleRatio);
+  const jitterY = Math.round(jitterYNorm * 6 * scaleRatio);
+  const dx = Math.round((profile.canvasW - drawW) / 2 + jitterX);
+  const dy = Math.round((profile.canvasH - drawH) / 2 + jitterY);
+
+  return { canvas: off, dx, dy };
+}
+
+function stopContinualLoop() {
+  if (continualRafId !== null) {
+    cancelAnimationFrame(continualRafId);
+    continualRafId = null;
+  }
+}
+
+function refillContinualBuffer(theme, token) {
+  if (appMode !== "continual" || token !== renderToken || !theme) return;
+  const activeCount = continualSlots.filter((s) => s.state !== "exiting").length;
+  const neededForFill = Math.max(0, CONTINUAL_COUNT - activeCount);
+  const targetBuffered = neededForFill + CONTINUAL_BUFFER_TARGET;
+
+  while (continualReadyBuffer.length + continualInFlight < targetBuffered) {
+    const item = pullOneFromTheme(theme);
+    if (!item) break;
+    continualInFlight += 1;
+    loadCorsImage(getCompositeUrl(item, CONTINUAL_PROFILE.iiifSize), "high").then((img) => {
+      continualInFlight = Math.max(0, continualInFlight - 1);
+      if (appMode !== "continual" || token !== renderToken) return;
+      const prepared = prepareFeatheredPrint(
+        img,
+        CONTINUAL_PROFILE,
+        Math.random() * 2 - 1,
+        Math.random() * 2 - 1
+      );
+      if (prepared) {
+        continualReadyBuffer.push({ item, prepared });
+      }
+      refillContinualBuffer(theme, token);
+    });
+  }
+}
+
+function startContinualOnTheme(theme) {
+  if (!theme) return;
+
+  renderToken += 1;
+  const token = renderToken;
+  window.clearTimeout(stampTimer);
+  window.clearTimeout(prewarmTimer);
+  window.clearTimeout(mobileUpgradeTimer);
+  stopContinualLoop();
+
+  activeTheme = theme;
+  activeProfile = CONTINUAL_PROFILE;
+  mobileSetUpgraded = true;
+  if (el.canvas.width !== activeProfile.canvasW || el.canvas.height !== activeProfile.canvasH) {
+    el.canvas.width = activeProfile.canvasW;
+    el.canvas.height = activeProfile.canvasH;
+  }
+  el.canvas.dataset.mode = "continual";
+  el.canvas.dataset.resTier = IS_MOBILE ? "continual-mobile" : "continual-desktop";
+
+  clearCanvas(ctx, activeProfile);
+
+  continualSlots = [];
+  continualReadyBuffer = [];
+  continualInFlight = 0;
+  continualSwapCount = 0;
+  continualLastSwapAt = performance.now();
+  continualLastInitialAt = 0;
+  el.canvas.dataset.continualActive = "0";
+  el.canvas.dataset.continualSwaps = "0";
+
+  el.setIndicator.textContent = `Rijksmuseum, Amsterdam · CC0 · ${theme.label}`;
+  refillContinualBuffer(theme, token);
+
+  const tick = (now) => {
+    if (appMode !== "continual" || token !== renderToken) return;
+
+    const liveSlots = continualSlots.filter((s) => s.state !== "exiting");
+
+    // Initial rapid fill up to 12 prints
+    if (liveSlots.length < CONTINUAL_COUNT) {
+      if (continualReadyBuffer.length > 0 && now - continualLastInitialAt >= CONTINUAL_INITIAL_STAGGER_MS) {
+        const next = continualReadyBuffer.shift();
+        continualSlots.push({
+          item: next.item,
+          prepared: next.prepared,
+          state: "entering",
+          alpha: 0,
+          fadeStart: now,
+          fadeDuration: CONTINUAL_INITIAL_FADE_MS,
+          createdAt: now,
+        });
+        continualLastInitialAt = now;
+        continualLastSwapAt = now;
+        refillContinualBuffer(theme, token);
+      }
+    } else if (now - continualLastSwapAt >= CONTINUAL_SWAP_MS && continualReadyBuffer.length > 0) {
+      // Constant morphing: fade out the oldest active print while fading in a fresh one
+      const oldest = liveSlots.find((s) => s.state === "steady") || liveSlots[0];
+      if (oldest) {
+        oldest.state = "exiting";
+        oldest.fadeStart = now;
+        oldest.fadeStartAlpha = oldest.alpha;
+        oldest.fadeDuration = CONTINUAL_FADE_MS;
+
+        const next = continualReadyBuffer.shift();
+        continualSlots.push({
+          item: next.item,
+          prepared: next.prepared,
+          state: "entering",
+          alpha: 0,
+          fadeStart: now,
+          fadeDuration: CONTINUAL_FADE_MS,
+          createdAt: now,
+        });
+
+        continualLastSwapAt = now;
+        continualSwapCount += 1;
+        el.canvas.dataset.continualSwaps = String(continualSwapCount);
+        refillContinualBuffer(theme, token);
+      }
+    }
+
+    // Update alphas and prune fully exited prints
+    for (let i = continualSlots.length - 1; i >= 0; i--) {
+      const slot = continualSlots[i];
+      if (slot.state === "entering") {
+        const t = Math.min(1, (now - slot.fadeStart) / slot.fadeDuration);
+        slot.alpha = t * (2 - t); // ease-out quad
+        if (t >= 1) {
+          slot.alpha = 1;
+          slot.state = "steady";
+        }
+      } else if (slot.state === "exiting") {
+        const t = Math.min(1, (now - slot.fadeStart) / slot.fadeDuration);
+        const startA = slot.fadeStartAlpha ?? 1;
+        slot.alpha = startA * (1 - t);
+        if (t >= 1 || slot.alpha <= 0.002) {
+          continualSlots.splice(i, 1);
+        }
+      }
+    }
+
+    const activeNow = continualSlots.filter((s) => s.state !== "exiting").length;
+    el.canvas.dataset.continualActive = String(activeNow);
+
+    // Composite all active pre-baked prints cleanly at 60fps
+    clearCanvas(ctx, activeProfile);
+    ctx.save();
+    ctx.globalCompositeOperation = "multiply";
+    for (let i = 0; i < continualSlots.length; i++) {
+      const slot = continualSlots[i];
+      if (slot.alpha <= 0.002) continue;
+      ctx.globalAlpha = CONTINUAL_OPACITY * slot.alpha;
+      ctx.drawImage(slot.prepared.canvas, slot.prepared.dx, slot.prepared.dy);
+    }
+    ctx.restore();
+
+    continualRafId = requestAnimationFrame(tick);
+  };
+
+  continualRafId = requestAnimationFrame(tick);
+}
+
+function advanceContinualTheme() {
+  if (themeSets.length === 0) return;
+  const theme = themeSets[themeIndex % themeSets.length];
+  themeIndex += 1;
+  startContinualOnTheme(theme);
+}
+
+function updateModeToggleUi() {
+  if (!el.btnMode) return;
+  const isContinual = appMode === "continual";
+  el.btnMode.classList.toggle("is-continual", isContinual);
+  el.btnMode.setAttribute("aria-pressed", String(isContinual));
+  el.btnMode.setAttribute(
+    "aria-label",
+    isContinual ? "Switch to static mode" : "Switch to continual morphing mode"
+  );
+  el.btnMode.title = isContinual ? "Static mode" : "Continual mode";
+}
+
+function toggleMode() {
+  if (appMode === "static") {
+    appMode = "continual";
+    updateModeToggleUi();
+    startContinualOnTheme(activeTheme || themeSets[0]);
+  } else {
+    appMode = "static";
+    stopContinualLoop();
+    el.canvas.dataset.mode = "static";
+    updateModeToggleUi();
+  }
+}
+
+function handleCanvasAdvance() {
+  if (appMode === "continual") {
+    advanceContinualTheme();
+  } else {
+    showNextSet();
+  }
+}
+
 function showNextSet() {
   if (themeSets.length === 0) return;
 
@@ -402,6 +711,7 @@ function showNextSet() {
   window.clearTimeout(stampTimer);
   window.clearTimeout(prewarmTimer);
   window.clearTimeout(mobileUpgradeTimer);
+  stopContinualLoop();
 
   activeProfile = BASE_PROFILE;
   mobileSetUpgraded = false;
@@ -409,6 +719,7 @@ function showNextSet() {
     el.canvas.width = activeProfile.canvasW;
     el.canvas.height = activeProfile.canvasH;
   }
+  el.canvas.dataset.mode = "static";
   el.canvas.dataset.resTier = IS_MOBILE ? "mobile-fast" : "desktop";
 
   // Instant clean clear in one click
@@ -725,13 +1036,13 @@ el.surface.addEventListener("click", () => {
     suppressNextClick = false;
     return;
   }
-  showNextSet();
+  handleCanvasAdvance();
 });
 
 el.surface.addEventListener("keydown", (e) => {
   if (e.code === "Space" || e.code === "Enter") {
     e.preventDefault();
-    showNextSet();
+    handleCanvasAdvance();
   }
 });
 
@@ -744,7 +1055,7 @@ window.addEventListener("keydown", (e) => {
     }
   } else if (e.code === "Space" && !el.drawer.classList.contains("is-open")) {
     e.preventDefault();
-    showNextSet();
+    handleCanvasAdvance();
   } else if (!el.drawer.classList.contains("is-open")) {
     if (e.key === "+" || e.key === "=") {
       e.preventDefault();
@@ -757,6 +1068,11 @@ window.addEventListener("keydown", (e) => {
       resetZoom();
     }
   }
+});
+
+el.btnMode?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  toggleMode();
 });
 
 el.btnZoomIn?.addEventListener("click", (e) => {

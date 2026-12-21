@@ -86,6 +86,10 @@ body {
   position: fixed;
   top: 22px;
   left: 26px;
+  right: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   z-index: 20;
   pointer-events: none;
 }
@@ -97,6 +101,53 @@ body {
   font-weight: 400;
   letter-spacing: 0.04em;
   color: rgba(29, 26, 23, 0.72);
+}
+
+.mode-toggle {
+  pointer-events: auto;
+  appearance: none;
+  background: transparent;
+  border: 1px solid rgba(29, 26, 23, 0.14);
+  border-radius: 999px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(29, 26, 23, 0.56);
+  cursor: pointer;
+  transition: color 180ms ease, border-color 180ms ease, background-color 180ms ease;
+}
+
+.mode-toggle:hover {
+  color: rgba(29, 26, 23, 0.9);
+  border-color: rgba(29, 26, 23, 0.32);
+  background-color: rgba(29, 26, 23, 0.035);
+}
+
+.mode-toggle .mode-icon {
+  width: 17px;
+  height: 17px;
+  display: block;
+}
+
+.mode-toggle .icon-static {
+  display: none;
+}
+
+.mode-toggle.is-continual {
+  color: rgba(29, 26, 23, 0.88);
+  border-color: rgba(29, 26, 23, 0.36);
+  background-color: rgba(29, 26, 23, 0.05);
+}
+
+.mode-toggle.is-continual .icon-continual {
+  display: none;
+}
+
+.mode-toggle.is-continual .icon-static {
+  display: block;
 }
 
 .quiet-footer {
