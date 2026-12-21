@@ -88,10 +88,16 @@ body {
   left: 26px;
   right: 26px;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   z-index: 20;
   pointer-events: none;
+}
+
+.title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .app-title {
@@ -100,7 +106,15 @@ body {
   font-size: 18px;
   font-weight: 400;
   letter-spacing: 0.04em;
+  line-height: 1.15;
   color: rgba(29, 26, 23, 0.72);
+}
+
+.app-subtitle {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: #8a8278;
 }
 
 .mode-toggle {

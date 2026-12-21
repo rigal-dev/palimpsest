@@ -570,7 +570,7 @@ function startContinualOnTheme(theme) {
   el.canvas.dataset.continualActive = "0";
   el.canvas.dataset.continualSwaps = "0";
 
-  el.setIndicator.textContent = `Rijksmuseum · ${theme.label}`;
+  el.setIndicator.textContent = theme.label;
   refillContinualBuffer(theme, token);
 
   const tick = (now) => {
@@ -752,7 +752,7 @@ function showNextSet() {
     jitterYNorm: Math.random() * 2 - 1,
   }));
 
-  el.setIndicator.textContent = `Rijksmuseum · ${theme.label}`;
+  el.setIndicator.textContent = theme.label;
   if (el.btnSources) {
     el.btnSources.textContent = `Sources (${activeItems.length})`;
   }
