@@ -68,6 +68,19 @@ body {
   pointer-events: none;
 }
 
+@media (max-width: 768px) {
+  .shape-center {
+    height: auto;
+  }
+
+  .palimpsest-canvas {
+    width: 124vw;
+    height: auto;
+    max-width: none;
+    max-height: 76vh;
+  }
+}
+
 .quiet-header {
   position: fixed;
   top: 22px;
