@@ -74,6 +74,7 @@ body {
   }
 
   .palimpsest-canvas {
+    flex: 0 0 auto;
     width: 124vw;
     height: auto;
     max-width: none;
