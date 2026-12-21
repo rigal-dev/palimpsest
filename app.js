@@ -255,17 +255,38 @@ function stampPrintOntoCanvas(img) {
   scratchCtx.drawImage(img, 0, 0, drawW, drawH);
   scratchCtx.restore();
 
-  // Subtle outer-edge radial feather (solid through 65% radius, gently softening only the perimeter)
+  // Soft 4-edge feathered mask: tighter corner radius (no oval vignette) with wide smooth gradation
   scratchCtx.save();
   scratchCtx.globalCompositeOperation = "destination-in";
-  scratchCtx.translate(drawW / 2, drawH / 2);
-  scratchCtx.scale(drawW * 0.5, drawH * 0.5);
-  const grad = scratchCtx.createRadialGradient(0, 0, 0.65, 0, 0, 1.02);
-  grad.addColorStop(0, "rgba(0, 0, 0, 1)");
-  grad.addColorStop(0.55, "rgba(0, 0, 0, 0.65)");
-  grad.addColorStop(1, "rgba(0, 0, 0, 0)");
-  scratchCtx.fillStyle = grad;
-  scratchCtx.fillRect(-1, -1, 2, 2);
+
+  const hGrad = scratchCtx.createLinearGradient(0, 0, drawW, 0);
+  hGrad.addColorStop(0.0, "rgba(0, 0, 0, 0)");
+  hGrad.addColorStop(0.06, "rgba(0, 0, 0, 0.15)");
+  hGrad.addColorStop(0.13, "rgba(0, 0, 0, 0.5)");
+  hGrad.addColorStop(0.21, "rgba(0, 0, 0, 0.85)");
+  hGrad.addColorStop(0.28, "rgba(0, 0, 0, 1)");
+  hGrad.addColorStop(0.72, "rgba(0, 0, 0, 1)");
+  hGrad.addColorStop(0.79, "rgba(0, 0, 0, 0.85)");
+  hGrad.addColorStop(0.87, "rgba(0, 0, 0, 0.5)");
+  hGrad.addColorStop(0.94, "rgba(0, 0, 0, 0.15)");
+  hGrad.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+  scratchCtx.fillStyle = hGrad;
+  scratchCtx.fillRect(0, 0, drawW, drawH);
+
+  const vGrad = scratchCtx.createLinearGradient(0, 0, 0, drawH);
+  vGrad.addColorStop(0.0, "rgba(0, 0, 0, 0)");
+  vGrad.addColorStop(0.06, "rgba(0, 0, 0, 0.15)");
+  vGrad.addColorStop(0.13, "rgba(0, 0, 0, 0.5)");
+  vGrad.addColorStop(0.21, "rgba(0, 0, 0, 0.85)");
+  vGrad.addColorStop(0.28, "rgba(0, 0, 0, 1)");
+  vGrad.addColorStop(0.72, "rgba(0, 0, 0, 1)");
+  vGrad.addColorStop(0.79, "rgba(0, 0, 0, 0.85)");
+  vGrad.addColorStop(0.87, "rgba(0, 0, 0, 0.5)");
+  vGrad.addColorStop(0.94, "rgba(0, 0, 0, 0.15)");
+  vGrad.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+  scratchCtx.fillStyle = vGrad;
+  scratchCtx.fillRect(0, 0, drawW, drawH);
+
   scratchCtx.restore();
 
   // Stamp onto the single high-res canvas with multiply blending and subtle alignment jitter
