@@ -1,0 +1,309 @@
+/* Frameless minimalist archival paper canvas for 50 overlapped drawings */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: #e8e0d2;
+  color: #1d1a17;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+.canvas-surface {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+  outline: none;
+  background: radial-gradient(circle at 50% 50%, #eae2d4 0%, #e7dfd0 62%, #dfd6c5 100%);
+}
+
+.canvas-surface.is-zoomed {
+  cursor: grab;
+}
+
+.canvas-surface.is-panning {
+  cursor: grabbing;
+}
+
+.shape-center {
+  position: relative;
+  width: 100%;
+  height: min(74vh, 640px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+  transform-origin: center center;
+  transform: translate3d(var(--pan-x, 0px), var(--pan-y, 0px), 0) scale(var(--zoom, 1));
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.canvas-surface.is-panning .shape-center,
+.canvas-surface.is-wheeling .shape-center {
+  transition: none;
+}
+
+.palimpsest-canvas {
+  display: block;
+  height: 100%;
+  width: auto;
+  max-width: 92vw;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.quiet-header {
+  position: fixed;
+  top: 22px;
+  left: 26px;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.app-title {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 18px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  color: rgba(29, 26, 23, 0.72);
+}
+
+.quiet-footer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 18px 26px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #8a8278;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.quiet-footer > * {
+  pointer-events: auto;
+}
+
+.footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.footer-sep {
+  opacity: 0.45;
+  user-select: none;
+}
+
+.zoom-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.zoom-step {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.zoom-readout {
+  min-width: 38px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.quiet-btn {
+  appearance: none;
+  background: transparent;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: #6f675e;
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+
+.quiet-btn:hover {
+  color: #1d1a17;
+}
+
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(29, 26, 23, 0.2);
+  z-index: 35;
+}
+
+.drawer-backdrop[hidden] {
+  display: none;
+}
+
+.drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(390px, 94vw);
+  background: #faf8f3;
+  border-left: 1px solid rgba(29, 26, 23, 0.1);
+  box-shadow: -14px 0 40px rgba(29, 26, 23, 0.08);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  transform: translateX(100%);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.drawer.is-open {
+  transform: translateX(0);
+}
+
+.drawer-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid rgba(29, 26, 23, 0.1);
+}
+
+.drawer-title {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.drawer-subtitle {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #6f675e;
+}
+
+.icon-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #6f675e;
+  font-size: 20px;
+  line-height: 1;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.icon-btn:hover {
+  color: #1d1a17;
+}
+
+.attribution-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.source-card {
+  display: grid;
+  grid-template-columns: 48px 1fr;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(29, 26, 23, 0.08);
+}
+
+.source-card:last-child {
+  border-bottom: none;
+}
+
+.source-thumb {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 4px;
+  background: #f6f3ec;
+}
+
+.source-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.source-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1d1a17;
+  line-height: 1.3;
+}
+
+.source-artist {
+  margin: 0;
+  font-size: 12px;
+  color: #6f675e;
+}
+
+.source-links {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  color: #8a8278;
+  margin-top: 2px;
+}
+
+.source-id {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+}
+
+.source-link {
+  color: #1d1a17;
+  text-decoration: underline;
+}
+
+.drawer-legal {
+  padding: 14px 20px;
+  border-top: 1px solid rgba(29, 26, 23, 0.1);
+  background: #f4f0e7;
+  font-size: 12px;
+  color: #6f675e;
+}
+
+.drawer-legal h3 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: #1d1a17;
+}
+
+.drawer-legal p {
+  margin: 0;
+  line-height: 1.45;
+}
